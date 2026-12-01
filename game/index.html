@@ -1,0 +1,784 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>EMBERFALL — A Tiny Survival Game</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { background:#0b120c; color:#e8f0e4; font-family: "Segoe UI", system-ui, -apple-system, Arial, sans-serif; }
+  body { display:flex; flex-direction:column; align-items:center; padding:14px 10px 22px; min-height:100vh;
+         background: radial-gradient(1200px 600px at 50% -10%, #1c2f1a 0%, #0b120c 60%); }
+  h1.logo { font-size:26px; letter-spacing:4px; color:#ffb454; text-shadow:0 2px 0 #6b3a00, 0 0 22px rgba(255,150,40,.35); margin:2px 0 2px; }
+  .tagline { color:#9db894; font-size:13px; margin-bottom:10px; }
+  #wrap { position:relative; width:960px; max-width:96vw; }
+  canvas { width:100%; height:auto; display:block; border:3px solid #3a5a34; border-radius:10px; background:#2e4a26;
+           box-shadow: 0 18px 50px rgba(0,0,0,.55); cursor: crosshair; }
+  /* ---------- HUD ---------- */
+  #hud { display:flex; flex-wrap:wrap; gap:8px 14px; align-items:center; width:960px; max-width:96vw;
+         background:#14220f; border:2px solid #3a5a34; border-top:none; border-radius:0 0 10px 10px; padding:9px 12px; font-size:13px; }
+  .bar { width:130px; height:14px; background:#26331f; border:1px solid #4c6b41; border-radius:7px; overflow:hidden; position:relative; }
+  .bar > div { height:100%; transition: width .15s linear; }
+  .bar span { position:absolute; inset:0; text-align:center; font-size:10px; line-height:14px; color:#fff; text-shadow:0 1px 2px #000; }
+  #hpFill { background:linear-gradient(90deg,#c0392b,#e74c3c); }
+  #hungerFill { background:linear-gradient(90deg,#d68910,#f5b041); }
+  #stamFill { background:linear-gradient(90deg,#1e8449,#2ecc71); }
+  .stat { color:#cfe3c2; white-space:nowrap; }
+  .stat b { color:#ffd98a; }
+  #dayLabel { font-weight:700; color:#ffe9b0; }
+  /* ---------- Craft bar ---------- */
+  #craftbar { display:flex; flex-wrap:wrap; gap:8px; width:960px; max-width:96vw; margin-top:10px; }
+  .craft { flex:1 1 150px; background:#182812; border:2px solid #3a5a34; border-radius:8px; padding:7px 9px; font-size:12px;
+           cursor:pointer; user-select:none; transition: border-color .1s, background .1s; }
+  .craft:hover { border-color:#ffb454; }
+  .craft.active { border-color:#ffb454; background:#2b3d16; }
+  .craft.cant { opacity:.45; cursor:not-allowed; }
+  .craft .nm { font-weight:700; color:#ffe9b0; font-size:13px; }
+  .craft .cost { color:#a9c69b; }
+  .craft .key { float:right; background:#0e180a; border:1px solid #4c6b41; border-radius:4px; padding:0 6px; color:#ffd98a; font-weight:700; }
+  #msg { width:960px; max-width:96vw; min-height:22px; margin-top:8px; text-align:center; color:#ffd98a; font-size:14px; }
+  #help { width:960px; max-width:96vw; margin-top:6px; background:#101c0b; border:1px solid #2c4525; border-radius:8px;
+          padding:10px 14px; font-size:13px; line-height:1.65; color:#b9cfab; }
+  #help b { color:#ffe9b0; }
+  /* ---------- Overlays ---------- */
+  .overlay { position:absolute; inset:0; display:flex; flex-direction:column; align-items:center; justify-content:center;
+             text-align:center; background:rgba(5,10,4,.82); border-radius:10px; padding:24px; z-index:5; }
+  .overlay h2 { font-size:40px; letter-spacing:3px; color:#ffb454; margin-bottom:8px; text-shadow:0 3px 0 #6b3a00; }
+  .overlay p { max-width:620px; line-height:1.6; color:#dcebd2; font-size:15px; margin-bottom:8px; }
+  .overlay .controls { font-size:13px; color:#a9c69b; line-height:1.7; margin-bottom:14px; }
+  .btn { background:linear-gradient(180deg,#e67e22,#ca6f1e); color:#fff; border:2px solid #ffb454; border-radius:8px;
+         font-size:17px; font-weight:700; padding:10px 28px; cursor:pointer; letter-spacing:1px; }
+  .btn:hover { filter:brightness(1.12); }
+  .btn.ghost { background:transparent; border-color:#4c6b41; color:#cfe3c2; font-size:14px; padding:8px 18px; margin-top:8px; }
+  .hidden { display:none !important; }
+  #finalStats { color:#ffd98a; font-size:16px; line-height:1.7; }
+</style>
+</head>
+<body>
+  <h1 class="logo">🔥 EMBERFALL</h1>
+  <div class="tagline">Gather by day. Build before dark. Survive 5 nights.</div>
+
+  <div id="wrap">
+    <canvas id="game" width="960" height="600"></canvas>
+
+    <div id="titleScreen" class="overlay">
+      <h2>EMBERFALL</h2>
+      <p>You are stranded in a darkening forest. Chop wood, gather stone and berries,
+         build a campfire and defenses — and when night falls, the <b>Night Horrors</b> come for you.</p>
+      <p><b>Goal:</b> survive <b>5 nights</b>. Eat to keep your hunger up. Stay near campfire light to heal.</p>
+      <div class="controls">
+        <b>Move</b> WASD / Arrow keys &nbsp;•&nbsp; <b>Attack / Gather</b> Left-click or Space (aim with mouse)<br>
+        <b>Sprint</b> Shift &nbsp;•&nbsp; <b>Eat berry</b> Q &nbsp;•&nbsp; <b>Eat meat</b> R &nbsp;•&nbsp; <b>Build</b> keys 1–4 or click the craft bar, then click to place<br>
+        <b>Pause</b> P / Esc &nbsp;•&nbsp; <b>Mute</b> M
+      </div>
+      <button class="btn" id="startBtn">▶ &nbsp;START SURVIVING</button>
+    </div>
+
+    <div id="pauseScreen" class="overlay hidden">
+      <h2>PAUSED</h2>
+      <p>The forest waits… but not for long.</p>
+      <button class="btn" id="resumeBtn">RESUME</button>
+      <button class="btn ghost" id="restartBtn1">Restart game</button>
+    </div>
+
+    <div id="overScreen" class="overlay hidden">
+      <h2 id="overTitle">YOU DIED</h2>
+      <p id="overText">The forest claims another survivor.</p>
+      <div id="finalStats"></div>
+      <button class="btn" id="restartBtn2">↻ &nbsp;TRY AGAIN</button>
+      <button class="btn ghost hidden" id="continueBtn">Continue in endless mode</button>
+    </div>
+  </div>
+
+  <div id="hud">
+    <div class="stat">❤️</div><div class="bar"><div id="hpFill"></div><span id="hpText"></span></div>
+    <div class="stat">🍖</div><div class="bar"><div id="hungerFill"></div><span id="hungerText"></span></div>
+    <div class="stat">⚡</div><div class="bar"><div id="stamFill"></div><span id="stamText"></span></div>
+    <div class="stat">🪵 <b id="woodCt">0</b></div>
+    <div class="stat">🪨 <b id="stoneCt">0</b></div>
+    <div class="stat">🫐 <b id="berryCt">0</b></div>
+    <div class="stat">🥩 <b id="meatCt">0</b></div>
+    <div class="stat" id="dayLabel">Day 1 — ☀️ Day</div>
+    <div class="stat">Score <b id="scoreCt">0</b></div>
+    <div class="stat">Kills <b id="killCt">0</b></div>
+  </div>
+
+  <div id="craftbar">
+    <div class="craft" id="craft-axe"><span class="key">1</span><div class="nm">🪓 Stone Axe</div><div class="cost">8 🪵 · 4 🪨 — gather &amp; hit harder (permanent)</div></div>
+    <div class="craft" id="craft-fire"><span class="key">2</span><div class="nm">🔥 Campfire</div><div class="cost">8 🪵 · 3 🪨 — light + heals you nearby</div></div>
+    <div class="craft" id="craft-wall"><span class="key">3</span><div class="nm">🧱 Wooden Wall</div><div class="cost">4 🪵 — blocks &amp; absorbs enemy attacks</div></div>
+    <div class="craft" id="craft-spike"><span class="key">4</span><div class="nm">🌵 Spike Trap</div><div class="cost">3 🪵 · 5 🪨 — damages enemies that step on it</div></div>
+  </div>
+
+  <div id="msg"></div>
+
+  <div id="help">
+    <b>How to play:</b> Move with <b>WASD</b>. Aim with the mouse and <b>left-click</b> (or press <b>Space</b>) next to trees 🪵, rocks 🪨 and berry bushes 🫐 to gather.
+    Eat berries (<b>Q</b>) or meat from fallen enemies (<b>R</b>) before your hunger empties — starving drains health.
+    Build with <b>1–4</b>: get a <b>Stone Axe</b> first, place a <b>Campfire</b> to heal, and ring yourself with <b>Walls</b> and <b>Spike Traps</b> before dark.
+    Enemies only come at <b>night</b>, and every night is worse than the last. <b>Survive 5 nights to win</b> — then keep going in endless mode for a high score.
+    <b>P</b> pauses, <b>M</b> mutes the sound effects.
+  </div>
+
+<script>
+"use strict";
+/* ============================================================
+   EMBERFALL — a complete, original, single-file survival game.
+   No external assets. Works fully offline in a desktop browser.
+   ============================================================ */
+const canvas = document.getElementById('game');
+const ctx = canvas.getContext('2d');
+const W = canvas.width, H = canvas.height;
+
+/* ---------------- Config / balance ---------------- */
+const DAY_LEN = 75;          // seconds of daylight
+const NIGHT_LEN = 55;        // seconds of night
+const NIGHTS_TO_WIN = 5;
+const PLAYER_R = 14;
+
+/* ---------------- Tiny synth SFX (no audio files) ---------------- */
+let audioCtx = null, muted = false;
+function beep(freq, dur, type, vol, slide) {
+  if (muted) return;
+  try {
+    if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    if (audioCtx.state === 'suspended') audioCtx.resume();
+    const o = audioCtx.createOscillator(), g = audioCtx.createGain();
+    o.type = type || 'square'; o.frequency.value = freq;
+    if (slide) o.frequency.exponentialRampToValueAtTime(Math.max(30, freq + slide), audioCtx.currentTime + dur);
+    g.gain.value = vol || 0.05;
+    g.gain.exponentialRampToValueAtTime(0.0001, audioCtx.currentTime + dur);
+    o.connect(g); g.connect(audioCtx.destination);
+    o.start(); o.stop(audioCtx.currentTime + dur);
+  } catch (e) { /* audio is optional — never break the game */ }
+}
+const sfx = {
+  hit:    () => beep(180, .06, 'square', .05, -80),
+  chop:   () => beep(120, .07, 'sawtooth', .06, -40),
+  pickup: () => beep(620, .08, 'sine', .06, 240),
+  hurt:   () => beep(90, .15, 'sawtooth', .08, -30),
+  craft:  () => { beep(440, .08, 'sine', .06); setTimeout(() => beep(660, .1, 'sine', .06), 70); },
+  eat:    () => beep(300, .09, 'sine', .06, 120),
+  die:    () => beep(70, .5, 'sawtooth', .09, -40),
+  dawn:   () => { beep(523, .12, 'sine', .06); setTimeout(() => beep(784, .16, 'sine', .06), 110); },
+  dusk:   () => beep(196, .3, 'triangle', .07, -60),
+  win:    () => [523,659,784,1046].forEach((f,i)=>setTimeout(()=>beep(f,.18,'sine',.07), i*120))
+};
+
+/* ---------------- Helpers ---------------- */
+const rand = (a, b) => a + Math.random() * (b - a);
+const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+function angDiff(a, b) { let d = a - b; while (d > Math.PI) d -= 2*Math.PI; while (d < -Math.PI) d += 2*Math.PI; return Math.abs(d); }
+
+/* ---------------- Game state ---------------- */
+let state = 'title'; // title | playing | paused | over | win
+let player, resources, enemies, buildings, particles, floaters;
+let wood, stone, berries, meat, kills, score, gathered;
+let day, phase, phaseT, nightsSurvived, spawnQueue, spawnTimer, endless;
+let placing = null; // 'fire' | 'wall' | 'spike'
+let keys = {}, mouse = { x: W/2, y: H/2, down: false };
+let attackCd = 0, msgT = 0, shake = 0, timeAlive = 0;
+
+/* Decorative grass tufts / ground patches (fixed per run, regenerated on reset) */
+let decor = [];
+function makeDecor() {
+  decor = [];
+  for (let i = 0; i < 260; i++) decor.push({ x: rand(6, W-6), y: rand(6, H-6), r: rand(2, 6), a: rand(.05, .16), tuft: Math.random() < .5 });
+}
+
+function spawnResource(kind, x, y) {
+  const base = { kind, x: (x !== undefined ? x : rand(40, W-40)), y: (y !== undefined ? y : rand(40, H-40)) };
+  if (kind === 'tree') Object.assign(base, { r: 16, hp: 3, maxHp: 3 });
+  if (kind === 'rock') Object.assign(base, { r: 14, hp: 4, maxHp: 4 });
+  if (kind === 'bush') Object.assign(base, { r: 13, hp: 2, maxHp: 2 });
+  return base;
+}
+function populate() {
+  resources = [];
+  for (let i = 0; i < 14; i++) resources.push(spawnResource('tree'));
+  for (let i = 0; i < 9;  i++) resources.push(spawnResource('rock'));
+  for (let i = 0; i < 8;  i++) resources.push(spawnResource('bush'));
+  // keep the spawn point clear-ish
+  resources = resources.filter(r => Math.hypot(r.x - W/2, r.y - H/2) > 55);
+  while (resources.length < 24) resources.push(spawnResource(['tree','rock','bush'][Math.floor(rand(0,3))]));
+}
+
+function reset() {
+  player = { x: W/2, y: H/2, r: PLAYER_R, hp: 100, maxHp: 100, hunger: 100, stam: 100,
+             speed: 175, face: 0, hasAxe: false, swing: 0, hurtFlash: 0 };
+  enemies = []; buildings = []; particles = []; floaters = [];
+  wood = 6; stone = 2; berries = 2; meat = 0;
+  kills = 0; score = 0; gathered = 0;
+  day = 1; phase = 'day'; phaseT = DAY_LEN; nightsSurvived = 0;
+  spawnQueue = 0; spawnTimer = 0; endless = false;
+  placing = null; attackCd = 0; msgT = 0; shake = 0; timeAlive = 0;
+  makeDecor(); populate();
+  setMsg('Day 1 — gather wood, stone and berries before dark!');
+  updateCraftBar();
+}
+
+function setMsg(t) {
+  document.getElementById('msg').textContent = t;
+  msgT = 6;
+}
+
+/* ---------------- Crafting / building ---------------- */
+const RECIPES = {
+  axe:   { wood: 8, stone: 4 },
+  fire:  { wood: 8, stone: 3 },
+  wall:  { wood: 4, stone: 0 },
+  spike: { wood: 3, stone: 5 }
+};
+function canAfford(r) { return wood >= r.wood && stone >= r.stone; }
+function pay(r) { wood -= r.wood; stone -= r.stone; }
+
+function tryCraft(kind) {
+  if (state !== 'playing') return;
+  const r = RECIPES[kind];
+  if (kind === 'axe') {
+    if (player.hasAxe) { setMsg('You already have a Stone Axe.'); return; }
+    if (!canAfford(r)) { setMsg('Not enough resources for a Stone Axe (need 8 🪵, 4 🪨).'); return; }
+    pay(r); player.hasAxe = true; sfx.craft();
+    setMsg('🪓 Stone Axe crafted! Gathering and attacks are much stronger.');
+    updateCraftBar(); return;
+  }
+  if (!canAfford(r)) {
+    setMsg('Not enough resources — need ' + r.wood + ' 🪵' + (r.stone ? ' and ' + r.stone + ' 🪨' : '') + '.');
+    return;
+  }
+  placing = kind;
+  setMsg('Click to place the ' + (kind === 'fire' ? '🔥 Campfire' : kind === 'wall' ? '🧱 Wall' : '🌵 Spike Trap') + ' — right-click / Esc to cancel.');
+  updateCraftBar();
+}
+
+function placeAt(x, y) {
+  const kind = placing, r = RECIPES[kind];
+  if (!canAfford(r)) { placing = null; updateCraftBar(); return; }
+  if (x < 22 || x > W-22 || y < 22 || y > H-22) { setMsg('Too close to the edge of the forest.'); return; }
+  if (Math.hypot(x - player.x, y - player.y) < 34) { setMsg('Too close to you — move the cursor further away.'); return; }
+  for (const b of buildings) if (Math.hypot(x - b.x, y - b.y) < 30) { setMsg('Something is already built there.'); return; }
+  pay(r);
+  if (kind === 'fire')  buildings.push({ kind, x, y, r: 15, hp: 60, maxHp: 60, flick: rand(0, 9) });
+  if (kind === 'wall')  buildings.push({ kind, x, y, r: 16, hp: 90, maxHp: 90 });
+  if (kind === 'spike') buildings.push({ kind, x, y, r: 15, hp: 9999, maxHp: 9999, tick: 0 });
+  sfx.craft(); burst(x, y, '#ffb454', 10);
+  setMsg('Built! ' + (kind === 'fire' ? 'The campfire pushes back the dark.' : kind === 'wall' ? 'Wall up.' : 'Spikes ready.'));
+  placing = null; updateCraftBar();
+}
+
+function updateCraftBar() {
+  const map = { axe: 'craft-axe', fire: 'craft-fire', wall: 'craft-wall', spike: 'craft-spike' };
+  for (const k in map) {
+    const el = document.getElementById(map[k]);
+    el.classList.toggle('cant', !canAfford(RECIPES[k]) || (k === 'axe' && player && player.hasAxe));
+    el.classList.toggle('active', placing === k);
+    if (k === 'axe' && player && player.hasAxe) el.querySelector('.cost').textContent = 'Owned ✔ — equipped';
+  }
+}
+
+/* ---------------- Combat / gathering ---------------- */
+function burst(x, y, color, n) {
+  for (let i = 0; i < n; i++) {
+    const a = rand(0, Math.PI * 2), s = rand(30, 130);
+    particles.push({ x, y, vx: Math.cos(a)*s, vy: Math.sin(a)*s, life: rand(.25, .6), max: .6, color, r: rand(1.5, 3.5) });
+  }
+}
+function floatText(x, y, text, color) { floaters.push({ x, y, text, color: color || '#fff', life: 1 }); }
+
+function playerAttack() {
+  if (attackCd > 0 || state !== 'playing') return;
+  attackCd = player.hasAxe ? 0.27 : 0.38;
+  player.swing = 0.18;
+  const aim = Math.atan2(mouse.y - player.y, mouse.x - player.x);
+  player.face = aim;
+  const dmg = player.hasAxe ? 2 : 1;
+  let hitSomething = false;
+
+  // Enemies first (they are the urgent problem)
+  for (const e of enemies) {
+    if (e.hp > 0 && dist(player, e) < 58 + e.r && angDiff(Math.atan2(e.y - player.y, e.x - player.x), aim) < 1.25) {
+      e.hp -= dmg * 10; e.flash = .12; hitSomething = true;
+      e.x += Math.cos(aim) * 7; e.y += Math.sin(aim) * 7;
+      burst(e.x, e.y, '#c0392b', 5);
+      if (e.hp <= 0) killEnemy(e);
+    }
+  }
+  // Then resources
+  if (!hitSomething) {
+    for (const r of resources) {
+      if (dist(player, r) < 56 + r.r && angDiff(Math.atan2(r.y - player.y, r.x - player.x), aim) < 1.3) {
+        r.hp -= dmg; hitSomething = true;
+        burst(r.x, r.y - 6, r.kind === 'tree' ? '#7d5a2b' : r.kind === 'rock' ? '#9aa5a1' : '#27ae60', 6);
+        sfx.chop();
+        if (r.hp <= 0) harvest(r);
+        break;
+      }
+    }
+  }
+  if (hitSomething) sfx.hit();
+}
+
+function harvest(r) {
+  gathered++;
+  if (r.kind === 'tree') { wood += 3; floatText(r.x, r.y - 18, '+3 🪵', '#ffd98a'); }
+  if (r.kind === 'rock') { stone += 3; floatText(r.x, r.y - 18, '+3 🪨', '#d5dbdb'); }
+  if (r.kind === 'bush') { berries += 2; floatText(r.x, r.y - 18, '+2 🫐', '#aed6f1'); }
+  score += 5; sfx.pickup();
+  resources.splice(resources.indexOf(r), 1);
+}
+
+function killEnemy(e) {
+  kills++; score += 25;
+  burst(e.x, e.y, '#7d3c98', 14);
+  floatText(e.x, e.y - 16, '+25', '#f9e79f');
+  if (Math.random() < 0.65) { meat++; floatText(e.x, e.y + 2, '+1 🥩', '#f5b7b1'); }
+  e.dead = true;
+}
+
+/* ---------------- Enemies ---------------- */
+function spawnEnemy() {
+  const side = Math.floor(rand(0, 4));
+  let x, y;
+  if (side === 0) { x = rand(0, W); y = -24; }
+  if (side === 1) { x = rand(0, W); y = H + 24; }
+  if (side === 2) { x = -24; y = rand(0, H); }
+  if (side === 3) { x = W + 24; y = rand(0, H); }
+  const brute = day >= 2 && Math.random() < 0.16 + day * 0.02;
+  enemies.push({
+    x, y, r: brute ? 21 : 13,
+    hp: (brute ? 90 : 30) + day * 6, maxHp: (brute ? 90 : 30) + day * 6,
+    speed: brute ? rand(52, 64) : rand(78, 102) + day * 2,
+    dmg: brute ? 16 : 9, atkCd: 0, flash: 0, brute, wob: rand(0, 9), dead: false
+  });
+}
+
+function startNight() {
+  phase = 'night'; phaseT = NIGHT_LEN;
+  spawnQueue = 5 + (day - 1) * 3; spawnTimer = 0;
+  sfx.dusk();
+  setMsg('🌙 Night ' + day + ' — ' + spawnQueue + ' horrors are coming. Stay in the light!');
+}
+function startDay() {
+  nightsSurvived++;
+  day++;
+  phase = 'day'; phaseT = DAY_LEN;
+  score += 100;
+  // the forest regrows a little each morning
+  for (let i = 0; i < 4; i++) resources.push(spawnResource(['tree','rock','bush'][Math.floor(rand(0,3))]));
+  sfx.dawn();
+  if (nightsSurvived >= NIGHTS_TO_WIN && !endless) { winGame(); return; }
+  setMsg('☀️ You survived the night! +100. Day ' + day + ' — rebuild and restock.');
+}
+function winGame() {
+  state = 'win'; sfx.win();
+  showEnd(true);
+}
+function gameOver() {
+  state = 'over'; sfx.die(); shake = 10;
+  showEnd(false);
+}
+function showEnd(won) {
+  document.getElementById('overTitle').textContent = won ? '🏆 YOU SURVIVED!' : '💀 YOU DIED';
+  document.getElementById('overText').textContent = won
+    ? 'Five nights in Emberfall — and you are still standing. The forest respects you now.'
+    : 'The forest claims another survivor on night ' + day + '.';
+  document.getElementById('finalStats').innerHTML =
+    'Nights survived: <b>' + nightsSurvived + '</b> &nbsp;•&nbsp; Score: <b>' + score + '</b><br>' +
+    'Kills: <b>' + kills + '</b> &nbsp;•&nbsp; Resources gathered: <b>' + gathered + '</b> &nbsp;•&nbsp; Time alive: <b>' + Math.floor(timeAlive) + 's</b>';
+  document.getElementById('continueBtn').classList.toggle('hidden', !won);
+  document.getElementById('overScreen').classList.remove('hidden');
+}
+
+/* ---------------- Eating ---------------- */
+function eatBerry() {
+  if (state !== 'playing') return;
+  if (berries <= 0) { setMsg('No berries — gather them from green bushes 🫐.'); return; }
+  if (player.hunger >= 99 && player.hp >= player.maxHp) { setMsg('You are full already.'); return; }
+  berries--; player.hunger = clamp(player.hunger + 26, 0, 100); player.hp = clamp(player.hp + 4, 0, player.maxHp);
+  sfx.eat(); floatText(player.x, player.y - 24, '+food', '#f5b041');
+}
+function eatMeat() {
+  if (state !== 'playing') return;
+  if (meat <= 0) { setMsg('No meat — night horrors sometimes drop 🥩 when defeated.'); return; }
+  if (player.hunger >= 99 && player.hp >= player.maxHp) { setMsg('You are full already.'); return; }
+  meat--; player.hunger = clamp(player.hunger + 52, 0, 100); player.hp = clamp(player.hp + 14, 0, player.maxHp);
+  sfx.eat(); floatText(player.x, player.y - 24, '+big meal', '#f5b041');
+}
+
+/* ---------------- Update ---------------- */
+function update(dt) {
+  timeAlive += dt;
+  attackCd = Math.max(0, attackCd - dt);
+  player.swing = Math.max(0, player.swing - dt);
+  player.hurtFlash = Math.max(0, player.hurtFlash - dt);
+  if (msgT > 0) { msgT -= dt; if (msgT <= 0) document.getElementById('msg').textContent = ''; }
+  shake = Math.max(0, shake - dt * 22);
+
+  /* --- movement --- */
+  let mx = 0, my = 0;
+  if (keys['arrowup'] || keys['w']) my -= 1;
+  if (keys['arrowdown'] || keys['s']) my += 1;
+  if (keys['arrowleft'] || keys['a']) mx -= 1;
+  if (keys['arrowright'] || keys['d']) mx += 1;
+  const moving = (mx !== 0 || my !== 0);
+  const sprint = (keys['shift']) && player.stam > 2 && moving;
+  if (sprint) player.stam = clamp(player.stam - 26 * dt, 0, 100);
+  else player.stam = clamp(player.stam + 15 * dt, 0, 100);
+  if (moving) {
+    const len = Math.hypot(mx, my), sp = player.speed * (sprint ? 1.45 : 1);
+    player.x += (mx / len) * sp * dt;
+    player.y += (my / len) * sp * dt;
+    player.face = Math.atan2(mouse.y - player.y, mouse.x - player.x);
+  }
+  player.x = clamp(player.x, player.r, W - player.r);
+  player.y = clamp(player.y, player.r, H - player.r);
+  // solid objects: trees, rocks, walls, campfires push the player out
+  for (const o of resources.concat(buildings.filter(b => b.kind !== 'spike'))) {
+    const d = dist(player, o), min = player.r + o.r - 4;
+    if (d > 0 && d < min) { player.x += (player.x - o.x) / d * (min - d); player.y += (player.y - o.y) / d * (min - d); }
+  }
+  player.x = clamp(player.x, player.r, W - player.r);
+  player.y = clamp(player.y, player.r, H - player.r);
+
+  if (mouse.down && !placing) playerAttack();
+
+  /* --- hunger & survival --- */
+  player.hunger = clamp(player.hunger - dt * (phase === 'night' ? 0.62 : 0.5), 0, 100);
+  if (player.hunger <= 0) {
+    player.hp -= 2.2 * dt; player.hurtFlash = Math.max(player.hurtFlash, .05);
+    if (Math.random() < dt * 0.8) floatText(player.x, player.y - 26, 'STARVING!', '#e74c3c');
+  }
+  // campfire healing
+  let nearFire = false;
+  for (const b of buildings) if (b.kind === 'fire' && dist(player, b) < 78) nearFire = true;
+  if (nearFire && player.hunger > 15 && player.hp > 0) player.hp = clamp(player.hp + 2.4 * dt, 0, player.maxHp);
+  if (player.hp <= 0) { player.hp = 0; gameOver(); return; }
+
+  /* --- day / night cycle --- */
+  phaseT -= dt;
+  if (phase === 'day' && phaseT <= 10 && phaseT + dt > 10) setMsg('🌇 Dusk is coming — finish your defenses!');
+  if (phaseT <= 0) { if (phase === 'day') startNight(); else startDay(); if (state !== 'playing') return; }
+
+  /* --- night spawning --- */
+  if (phase === 'night' && spawnQueue > 0) {
+    spawnTimer -= dt;
+    if (spawnTimer <= 0) { spawnEnemy(); spawnQueue--; spawnTimer = Math.max(.7, 3.2 - day * .25); }
+  }
+
+  /* --- enemies --- */
+  for (const e of enemies) {
+    if (e.dead) continue;
+    e.flash = Math.max(0, e.flash - dt); e.atkCd = Math.max(0, e.atkCd - dt); e.wob += dt * 6;
+    // spike traps
+    for (const b of buildings) {
+      if (b.kind === 'spike' && dist(e, b) < e.r + b.r - 2) {
+        b.tick -= dt;
+        if (b.tick <= 0) { e.hp -= 12; e.flash = .1; burst(e.x, e.y, '#abebc6', 3); b.tick = .45; if (e.hp <= 0) killEnemy(e); }
+      }
+    }
+    if (e.dead) continue;
+    // move toward player, but walls block: if a wall is in the way, chew through it
+    const a = Math.atan2(player.y - e.y, player.x - e.x);
+    let nx = e.x + Math.cos(a) * e.speed * dt, ny = e.y + Math.sin(a) * e.speed * dt;
+    let blocked = false;
+    for (const b of buildings) {
+      if (b.kind === 'spike') continue;
+      if (Math.hypot(nx - b.x, ny - b.y) < e.r + b.r - 2) {
+        blocked = true;
+        if (e.atkCd <= 0) { b.hp -= e.dmg; e.atkCd = .8; burst(b.x, b.y, '#a04000', 4); sfx.chop();
+          if (b.hp <= 0) { burst(b.x, b.y, '#7d5a2b', 14); buildings.splice(buildings.indexOf(b), 1); setMsg('A defense was destroyed!'); } }
+        break;
+      }
+    }
+    if (!blocked) { e.x = nx; e.y = ny; }
+    // attack player
+    if (dist(e, player) < e.r + player.r + 2 && e.atkCd <= 0) {
+      e.atkCd = .85; player.hp -= e.dmg; player.hurtFlash = .25; shake = Math.max(shake, 5);
+      sfx.hurt(); burst(player.x, player.y, '#e74c3c', 6);
+      if (player.hp <= 0) { player.hp = 0; gameOver(); return; }
+    }
+  }
+  enemies = enemies.filter(e => !e.dead);
+  // stray horrors burn away at dawn (handled naturally: they keep fighting in day, but no new spawns;
+  // to keep days peaceful, remaining enemies flee/die at daybreak)
+  if (phase === 'day') {
+    for (const e of enemies) { e.hp -= 30 * dt; if (e.hp <= 0 && !e.dead) { e.dead = true; burst(e.x, e.y, '#f9e79f', 8); score += 10; } }
+    enemies = enemies.filter(e => !e.dead);
+  }
+
+  /* --- particles & floaters --- */
+  for (const p of particles) { p.x += p.vx * dt; p.y += p.vy * dt; p.vx *= .92; p.vy *= .92; p.life -= dt; }
+  particles = particles.filter(p => p.life > 0);
+  for (const f of floaters) { f.y -= 26 * dt; f.life -= dt * .8; }
+  floaters = floaters.filter(f => f.life > 0);
+  for (const b of buildings) if (b.kind === 'fire') {
+    b.flick += dt * 9;
+    if (Math.random() < dt * 14) particles.push({ x: b.x + rand(-5, 5), y: b.y - 8, vx: rand(-8, 8), vy: rand(-46, -26), life: rand(.3, .7), max: .7, color: Math.random() < .5 ? '#ff9f43' : '#e74c3c', r: rand(1.5, 3) });
+  }
+  updateCraftBar();
+}
+
+/* ---------------- Drawing ---------------- */
+const lightCanvas = document.createElement('canvas');
+lightCanvas.width = W; lightCanvas.height = H;
+const lctx = lightCanvas.getContext('2d');
+
+function darknessAlpha() {
+  // 0 in full day -> up to .82 deep night, easing at dawn/dusk edges
+  if (phase === 'day') return phaseT < 10 ? .35 * (1 - phaseT / 10) : 0;
+  const into = NIGHT_LEN - phaseT;
+  if (into < 6) return .35 + .47 * (into / 6);
+  if (phaseT < 6) return .82 - .47 * (1 - phaseT / 6);
+  return .82;
+}
+
+function draw() {
+  ctx.save();
+  if (shake > 0) ctx.translate(rand(-shake, shake) * .4, rand(-shake, shake) * .4);
+
+  /* ground */
+  const g = ctx.createLinearGradient(0, 0, 0, H);
+  g.addColorStop(0, '#35582a'); g.addColorStop(1, '#27431f');
+  ctx.fillStyle = g; ctx.fillRect(-12, -12, W + 24, H + 24);
+  for (const d of decor) {
+    ctx.fillStyle = 'rgba(0,0,0,' + d.a + ')';
+    if (d.tuft) { ctx.fillRect(d.x, d.y, 2, 5); ctx.fillRect(d.x + 3, d.y + 1, 2, 4); }
+    else { ctx.beginPath(); ctx.arc(d.x, d.y, d.r, 0, 7); ctx.fill(); }
+  }
+
+  /* spike traps (under everything) */
+  for (const b of buildings) if (b.kind === 'spike') {
+    ctx.fillStyle = '#5d4037'; ctx.beginPath(); ctx.arc(b.x, b.y, b.r, 0, 7); ctx.fill();
+    ctx.fillStyle = '#d5dbdb';
+    for (let i = 0; i < 6; i++) { const a = i / 6 * Math.PI * 2; ctx.beginPath();
+      ctx.moveTo(b.x + Math.cos(a) * 4, b.y + Math.sin(a) * 4);
+      ctx.lineTo(b.x + Math.cos(a) * 14, b.y + Math.sin(a) * 14);
+      ctx.lineTo(b.x + Math.cos(a + .5) * 4, b.y + Math.sin(a + .5) * 4); ctx.fill(); }
+  }
+
+  /* resources */
+  for (const r of resources) {
+    ctx.save(); ctx.translate(r.x, r.y);
+    if (r.kind === 'tree') {
+      ctx.fillStyle = '#6d4c2f'; ctx.fillRect(-4, 2, 8, 14);
+      ctx.fillStyle = '#1e6b34'; ctx.beginPath(); ctx.arc(0, -8, 17, 0, 7); ctx.fill();
+      ctx.fillStyle = '#27864a'; ctx.beginPath(); ctx.arc(-7, -14, 11, 0, 7); ctx.arc(8, -15, 10, 0, 7); ctx.fill();
+    } else if (r.kind === 'rock') {
+      ctx.fillStyle = '#7f8c8d'; ctx.beginPath(); ctx.arc(0, 2, 14, 0, 7); ctx.fill();
+      ctx.fillStyle = '#95a5a6'; ctx.beginPath(); ctx.arc(-4, -3, 9, 0, 7); ctx.fill();
+    } else {
+      ctx.fillStyle = '#1e8449'; ctx.beginPath(); ctx.arc(0, 0, 13, 0, 7); ctx.fill();
+      ctx.fillStyle = '#5b2c6f';
+      ctx.beginPath(); ctx.arc(-5, -4, 3, 0, 7); ctx.arc(4, -6, 3, 0, 7); ctx.arc(1, 3, 3, 0, 7); ctx.fill();
+    }
+    if (r.hp < r.maxHp) { ctx.fillStyle = 'rgba(0,0,0,.5)'; ctx.fillRect(-14, -30, 28, 4);
+      ctx.fillStyle = '#f5b041'; ctx.fillRect(-14, -30, 28 * (r.hp / r.maxHp), 4); }
+    ctx.restore();
+  }
+
+  /* buildings */
+  for (const b of buildings) {
+    ctx.save(); ctx.translate(b.x, b.y);
+    if (b.kind === 'fire') {
+      ctx.fillStyle = '#4e342e'; ctx.beginPath(); ctx.arc(0, 0, 15, 0, 7); ctx.fill();
+      ctx.strokeStyle = '#795548'; ctx.lineWidth = 4;
+      ctx.beginPath(); ctx.moveTo(-9, 6); ctx.lineTo(9, -2); ctx.moveTo(-9, -2); ctx.lineTo(9, 6); ctx.stroke();
+      const f = 1 + Math.sin(b.flick) * .18;
+      ctx.fillStyle = '#e67e22'; ctx.beginPath(); ctx.arc(0, -4, 9 * f, 0, 7); ctx.fill();
+      ctx.fillStyle = '#f9e79f'; ctx.beginPath(); ctx.arc(0, -5, 4.5 * f, 0, 7); ctx.fill();
+    } else if (b.kind === 'wall') {
+      ctx.fillStyle = '#8d6e63'; ctx.fillRect(-16, -12, 32, 24);
+      ctx.fillStyle = '#a1887f'; ctx.fillRect(-16, -12, 32, 7); ctx.fillRect(-16, 2, 32, 7);
+      ctx.strokeStyle = '#5d4037'; ctx.lineWidth = 2; ctx.strokeRect(-16, -12, 32, 24);
+    }
+    ctx.restore();
+    if ((b.kind === 'wall' || b.kind === 'fire') && b.hp < b.maxHp) {
+      ctx.fillStyle = 'rgba(0,0,0,.5)'; ctx.fillRect(b.x - 15, b.y - 26, 30, 4);
+      ctx.fillStyle = '#e74c3c'; ctx.fillRect(b.x - 15, b.y - 26, 30 * Math.max(0, b.hp / b.maxHp), 4);
+    }
+  }
+
+  /* placement ghost */
+  if (placing && state === 'playing') {
+    ctx.globalAlpha = .55;
+    ctx.fillStyle = '#aed6f1'; ctx.beginPath(); ctx.arc(mouse.x, mouse.y, 15, 0, 7); ctx.fill();
+    ctx.globalAlpha = 1;
+    ctx.strokeStyle = '#fff'; ctx.setLineDash([4, 4]); ctx.beginPath(); ctx.arc(mouse.x, mouse.y, 15, 0, 7); ctx.stroke(); ctx.setLineDash([]);
+  }
+
+  /* enemies */
+  for (const e of enemies) {
+    ctx.save(); ctx.translate(e.x, e.y + Math.sin(e.wob) * 1.5);
+    ctx.fillStyle = e.flash > 0 ? '#f1948a' : (e.brute ? '#4a235a' : '#6c3483');
+    ctx.beginPath(); ctx.arc(0, 0, e.r, 0, 7); ctx.fill();
+    ctx.fillStyle = e.flash > 0 ? '#fff' : '#2e1a47';
+    ctx.beginPath(); ctx.arc(-e.r * .35, 2, e.r * .55, 0, 7); ctx.arc(e.r * .35, 2, e.r * .55, 0, 7); ctx.fill();
+    ctx.fillStyle = '#ff2e63';
+    const look = Math.atan2(player.y - e.y, player.x - e.x);
+    ctx.beginPath(); ctx.arc(Math.cos(look) * 3 - 4, -3, 2.2, 0, 7); ctx.arc(Math.cos(look) * 3 + 4, -3, 2.2, 0, 7); ctx.fill();
+    ctx.restore();
+    ctx.fillStyle = 'rgba(0,0,0,.5)'; ctx.fillRect(e.x - 15, e.y - e.r - 10, 30, 4);
+    ctx.fillStyle = '#c0392b'; ctx.fillRect(e.x - 15, e.y - e.r - 10, 30 * Math.max(0, e.hp / e.maxHp), 4);
+  }
+
+  /* player */
+  ctx.save(); ctx.translate(player.x, player.y);
+  ctx.fillStyle = 'rgba(0,0,0,.3)'; ctx.beginPath(); ctx.ellipse(0, 12, 12, 4, 0, 0, 7); ctx.fill();
+  ctx.fillStyle = player.hurtFlash > 0 ? '#f1948a' : '#2471a3';
+  ctx.beginPath(); ctx.arc(0, 0, player.r, 0, 7); ctx.fill();
+  ctx.fillStyle = '#f5cba7'; ctx.beginPath(); ctx.arc(0, -4, 8, 0, 7); ctx.fill();
+  ctx.fillStyle = '#6e2c00'; ctx.beginPath(); ctx.arc(0, -8, 8, Math.PI, 7); ctx.fill();
+  // axe / hand direction
+  ctx.rotate(player.face);
+  ctx.strokeStyle = '#f5cba7'; ctx.lineWidth = 4;
+  ctx.beginPath(); ctx.moveTo(6, 0); ctx.lineTo(15, 0); ctx.stroke();
+  if (player.hasAxe || player.swing > 0) {
+    ctx.save(); ctx.translate(16, 0); ctx.rotate(player.swing > 0 ? -1.9 + (0.18 - player.swing) * 9 : -.5);
+    ctx.strokeStyle = '#8d6e63'; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(10, 0); ctx.stroke();
+    ctx.fillStyle = '#aab7b8'; ctx.fillRect(8, -5, 6, 8);
+    ctx.restore();
+  }
+  ctx.restore();
+
+  /* particles & floaters */
+  for (const p of particles) { ctx.globalAlpha = Math.max(0, p.life / p.max); ctx.fillStyle = p.color;
+    ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, 7); ctx.fill(); }
+  ctx.globalAlpha = 1;
+  ctx.font = 'bold 13px sans-serif'; ctx.textAlign = 'center';
+  for (const f of floaters) { ctx.globalAlpha = Math.max(0, f.life); ctx.fillStyle = f.color; ctx.fillText(f.text, f.x, f.y); }
+  ctx.globalAlpha = 1;
+
+  /* darkness + lights */
+  const alpha = darknessAlpha();
+  if (alpha > 0.01) {
+    lctx.clearRect(0, 0, W, H);
+    lctx.fillStyle = 'rgba(4,6,20,' + alpha + ')'; lctx.fillRect(0, 0, W, H);
+    lctx.globalCompositeOperation = 'destination-out';
+    const cut = (x, y, r, strength) => {
+      const gr = lctx.createRadialGradient(x, y, 0, x, y, r);
+      gr.addColorStop(0, 'rgba(0,0,0,' + strength + ')'); gr.addColorStop(1, 'rgba(0,0,0,0)');
+      lctx.fillStyle = gr; lctx.beginPath(); lctx.arc(x, y, r, 0, 7); lctx.fill();
+    };
+    cut(player.x, player.y, player.hasAxe ? 120 : 105, .92);
+    for (const b of buildings) if (b.kind === 'fire') cut(b.x, b.y, 165 + Math.sin(b.flick) * 9, .97);
+    lctx.globalCompositeOperation = 'source-over';
+    ctx.drawImage(lightCanvas, 0, 0);
+    // warm glow tint around fires
+    ctx.globalCompositeOperation = 'lighter';
+    for (const b of buildings) if (b.kind === 'fire') {
+      const gr = ctx.createRadialGradient(b.x, b.y, 0, b.x, b.y, 90);
+      gr.addColorStop(0, 'rgba(255,140,30,.14)'); gr.addColorStop(1, 'rgba(255,140,30,0)');
+      ctx.fillStyle = gr; ctx.beginPath(); ctx.arc(b.x, b.y, 90, 0, 7); ctx.fill();
+    }
+    ctx.globalCompositeOperation = 'source-over';
+  }
+
+  /* phase banner + timer */
+  ctx.textAlign = 'left'; ctx.font = 'bold 15px sans-serif';
+  ctx.fillStyle = 'rgba(0,0,0,.45)'; ctx.fillRect(10, 10, 218, 30);
+  ctx.fillStyle = '#ffe9b0';
+  const phaseIcon = phase === 'day' ? '☀️ Day ' + day : '🌙 Night ' + day;
+  ctx.fillText(phaseIcon + ' — ' + Math.ceil(phaseT) + 's · Nights: ' + nightsSurvived + '/' + (endless ? '∞' : NIGHTS_TO_WIN), 18, 30);
+
+  /* minimap */
+  const mw = 118, mh = 76, mx0 = W - mw - 10, my0 = 10;
+  ctx.fillStyle = 'rgba(6,14,5,.72)'; ctx.fillRect(mx0, my0, mw, mh);
+  ctx.strokeStyle = '#4c6b41'; ctx.strokeRect(mx0, my0, mw, mh);
+  const sx = mw / W, sy = mh / H;
+  ctx.fillStyle = '#7dcea0'; for (const r of resources) ctx.fillRect(mx0 + r.x * sx - 1, my0 + r.y * sy - 1, 2, 2);
+  ctx.fillStyle = '#ffb454'; for (const b of buildings) ctx.fillRect(mx0 + b.x * sx - 2, my0 + b.y * sy - 2, 3, 3);
+  ctx.fillStyle = '#ff2e63'; for (const e of enemies) ctx.fillRect(mx0 + e.x * sx - 2, my0 + e.y * sy - 2, 3, 3);
+  ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(mx0 + player.x * sx, my0 + player.y * sy, 3, 0, 7); ctx.fill();
+
+  ctx.restore();
+}
+
+/* ---------------- HUD (DOM) ---------------- */
+function refreshHUD() {
+  if (!player) return;
+  const set = (id, v) => document.getElementById(id).style.width = clamp(v, 0, 100) + '%';
+  set('hpFill', player.hp); set('hungerFill', player.hunger); set('stamFill', player.stam);
+  document.getElementById('hpText').textContent = Math.ceil(player.hp) + ' HP';
+  document.getElementById('hungerText').textContent = Math.ceil(player.hunger) + ' Food';
+  document.getElementById('stamText').textContent = Math.ceil(player.stam) + ' Energy';
+  document.getElementById('woodCt').textContent = wood;
+  document.getElementById('stoneCt').textContent = stone;
+  document.getElementById('berryCt').textContent = berries;
+  document.getElementById('meatCt').textContent = meat;
+  document.getElementById('dayLabel').textContent = 'Day ' + day + ' — ' + (phase === 'day' ? '☀️ Day' : '🌙 Night') + ' (' + Math.ceil(phaseT) + 's)';
+  document.getElementById('scoreCt').textContent = score;
+  document.getElementById('killCt').textContent = kills;
+}
+
+/* ---------------- Main loop ---------------- */
+let last = 0;
+function loop(ts) {
+  requestAnimationFrame(loop);
+  const dt = Math.min(.05, (ts - last) / 1000 || 0); last = ts;
+  if (state === 'playing') update(dt);
+  if (player) { draw(); refreshHUD(); }
+}
+
+/* ---------------- Input ---------------- */
+window.addEventListener('keydown', e => {
+  const k = e.key.toLowerCase();
+  keys[k] = true;
+  if (['arrowup','arrowdown','arrowleft','arrowright',' '].includes(k)) e.preventDefault();
+  if (state === 'playing') {
+    if (k === ' ') playerAttack();
+    if (k === 'q') eatBerry();
+    if (k === 'r') eatMeat();
+    if (k === '1') tryCraft('axe');
+    if (k === '2') tryCraft('fire');
+    if (k === '3') tryCraft('wall');
+    if (k === '4') tryCraft('spike');
+    if (k === 'm') { muted = !muted; setMsg(muted ? '🔇 Sound off' : '🔊 Sound on'); }
+    if (k === 'escape' && placing) { placing = null; updateCraftBar(); setMsg('Placement cancelled.'); return; }
+    if (k === 'p' || k === 'escape') pauseGame();
+  } else if (state === 'paused' && (k === 'p' || k === 'escape')) resumeGame();
+});
+window.addEventListener('keyup', e => { keys[e.key.toLowerCase()] = false; });
+canvas.addEventListener('mousemove', e => {
+  const rect = canvas.getBoundingClientRect();
+  mouse.x = (e.clientX - rect.left) * (W / rect.width);
+  mouse.y = (e.clientY - rect.top) * (H / rect.height);
+});
+canvas.addEventListener('mousedown', e => {
+  if (state !== 'playing') return;
+  if (e.button === 2) { placing = null; updateCraftBar(); return; }
+  if (e.button === 0) {
+    if (placing) placeAt(mouse.x, mouse.y);
+    else { mouse.down = true; playerAttack(); }
+  }
+});
+window.addEventListener('mouseup', () => { mouse.down = false; });
+canvas.addEventListener('contextmenu', e => e.preventDefault());
+for (const k of ['axe','fire','wall','spike']) {
+  document.getElementById('craft-' + k).addEventListener('click', () => tryCraft(k));
+}
+
+/* ---------------- Screens / flow ---------------- */
+function hideOverlays() {
+  for (const id of ['titleScreen','pauseScreen','overScreen']) document.getElementById(id).classList.add('hidden');
+}
+function startGame() { reset(); hideOverlays(); state = 'playing'; beep(520, .1, 'sine', .05); }
+function pauseGame() { if (state !== 'playing') return; state = 'paused'; document.getElementById('pauseScreen').classList.remove('hidden'); }
+function resumeGame() { if (state !== 'paused') return; state = 'playing'; document.getElementById('pauseScreen').classList.add('hidden'); }
+document.getElementById('startBtn').addEventListener('click', startGame);
+document.getElementById('resumeBtn').addEventListener('click', resumeGame);
+document.getElementById('restartBtn1').addEventListener('click', startGame);
+document.getElementById('restartBtn2').addEventListener('click', startGame);
+document.getElementById('continueBtn').addEventListener('click', () => {
+  endless = true; state = 'playing'; hideOverlays();
+  phase = 'day'; phaseT = DAY_LEN; day = NIGHTS_TO_WIN + 1;
+  player.hp = clamp(player.hp + 40, 0, player.maxHp); player.hunger = clamp(player.hunger + 30, 0, 100);
+  setMsg('♾️ Endless mode — how many nights can you last?');
+});
+
+/* boot: draw the title backdrop scene */
+reset(); state = 'title';
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>
