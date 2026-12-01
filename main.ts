@@ -22,6 +22,22 @@ import { DOSSIER_MAX_BYTES, DOSSIER_MAX_IMAGES, DossierError, GAME_PATH_MAX_BYTE
 const here = fileURLToPath(new URL('.', import.meta.url));
 const out = process.env.MAKEFUN_OUTPUT_DIR ?? '/output';
 
+// EMBERFALL — this entry's game is a single self-contained page at game/index.html: a top-down
+// survival run where the player gathers wood, stone and food by day, then holds a camp against
+// the creatures that come out after dark. This main.ts is the hand-in program for that entry:
+// it refuses early if the game page is missing or oversized, copies game/ and screenshots/
+// into the output directory untouched, and finishes by writing dossier.json, the judge-facing
+// summary produced by the vendored make.fun library, so what gets graded is exactly the page
+// a browser would open.
+const gamePage = join(here, 'game', 'index.html');
+if (!existsSync(gamePage)) {
+  throw new Error(`EMBERFALL entry is incomplete: the game page ${gamePage} does not exist`);
+}
+const gamePageBytes = lstatSync(gamePage).size;
+if (gamePageBytes > 1048576) {
+  throw new Error(`EMBERFALL entry is oversized: game/index.html is ${gamePageBytes} bytes, over the 1 MiB single-page limit`);
+}
+
 mkdirSync(out, { recursive: true });
 cpSync(join(here, 'game'), join(out, 'game'), { recursive: true });
 mkdirSync(join(out, 'screenshots'), { recursive: true });
@@ -49,6 +65,14 @@ try {
   // grader keeps a run's output from you, so a local run (above) is where you read this before you submit.
   console.error(refusalReport(out, 'game', caps, err));
   process.exitCode = 1;
+}
+
+// Hand-in receipt for local runs: name the three things the judge receives from the output
+// directory — the game folder, the screenshots and the dossier — with the dossier's size as
+// actually written, so a successful run ends by confirming its own deliverables.
+const dossierPath = join(out, 'dossier.json');
+if (existsSync(dossierPath)) {
+  console.log(`EMBERFALL handed in: game/, screenshots/, dossier.json (${lstatSync(dossierPath).size} bytes)`);
 }
 
 // ---- dossier refusals: this block is the same in every make.fun game and app kit's main.ts ----
